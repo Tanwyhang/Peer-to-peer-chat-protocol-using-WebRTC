@@ -1,26 +1,34 @@
-const { createServer } = require('https');
+const { createServer: createHttpsServer } = require('https');
+const { createServer: createHttpServer } = require('http');
 const { readFileSync } = require('fs');
 const { parse } = require('url');
 const next = require('next');
 const { Server } = require('socket.io');
 
 const dev = process.env.NODE_ENV !== 'production';
-const hostname = '0.0.0.0';
-const port = 3000;
+const hostname = process.env.HOSTNAME || '0.0.0.0';
+const port = Number(process.env.PORT) || 3000;
 
-const httpsOptions = {
-  key: readFileSync('./cert.key'),
-  cert: readFileSync('./cert.crt'),
-};
+const sslKeyPath = process.env.SSL_KEY_PATH;
+const sslCertPath = process.env.SSL_CERT_PATH;
 
 const app = next({ dev, hostname, port });
 const handle = app.getRequestHandler();
 
 app.prepare().then(() => {
-  const httpServer = createServer(httpsOptions, async (req, res) => {
+  const isHttps = Boolean(sslKeyPath && sslCertPath);
+
+  const requestListener = async (req, res) => {
     const parsedUrl = parse(req.url, true);
     await handle(req, res, parsedUrl);
-  });
+  };
+
+  const httpServer = isHttps
+    ? createHttpsServer(
+        { key: readFileSync(sslKeyPath), cert: readFileSync(sslCertPath) },
+        requestListener
+      )
+    : createHttpServer(requestListener);
 
   const io = new Server(httpServer);
 
@@ -52,7 +60,8 @@ app.prepare().then(() => {
     });
   });
 
-  httpServer.listen(port, () => {
-    console.log(`> Ready on https://${hostname}:${port}`);
+  httpServer.listen(port, hostname, () => {
+    const scheme = isHttps ? 'https' : 'http';
+    console.log(`> Ready on ${scheme}://${hostname}:${port}`);
   });
 });
